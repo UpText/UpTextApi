@@ -104,6 +104,12 @@ public sealed class SqlWebApiExecutor(
             return ErrorResult(StatusCodes.Status400BadRequest, "Unknown service");
         }
 
+        // Fail closed even before a database deployment: the legacy procedure
+        // has no tenant parameter and must never serve files via this executor.
+        if (serviceConfiguration.FileObjectSchema is not null &&
+            string.Equals(resource, "objects", StringComparison.OrdinalIgnoreCase) && HttpMethods.IsGet(request.Method))
+            return ErrorResult(StatusCodes.Status410Gone, "Use signed file download URLs.");
+
         var sqlSchema = serviceConfiguration.SqlSchema;
         var connectionString = serviceConfiguration.SqlConnectionString;
 

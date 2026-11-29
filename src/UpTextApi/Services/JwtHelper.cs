@@ -23,6 +23,12 @@ internal static class JwtHelper
             ?? FindClaimValue(token.Claims, name);
     }
 
+    internal static DateTimeOffset? GetExpiresAt(HttpRequest request, IConfiguration configuration)
+    {
+        var validated = Parse(request, configuration);
+        return validated is null ? null : new DateTimeOffset(validated.Value.Token.ValidTo, TimeSpan.Zero);
+    }
+
     public static string? CreateToken(string jsonPayload, IReadOnlyDictionary<string, string> additionalClaims, IConfiguration configuration)
     {
         using var document = JsonDocument.Parse(jsonPayload);

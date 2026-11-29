@@ -13,4 +13,9 @@ public sealed class ServiceConfiguration
     public string TableSchema { get; set; } = "dbo";
     public string SqlConnectionString { get; set; } = string.Empty;
     public bool SqlGenerator { get; set; } = true;
+    // CRM uses crm.objects by default. Other services can opt in explicitly.
+    public string? FileStorageSchema { get; set; }
+    public string? FileObjectSchema => string.IsNullOrWhiteSpace(FileStorageSchema)
+        ? (string.Equals(SqlSchema, "crmapi", StringComparison.OrdinalIgnoreCase) ? "crm" : null)
+        : FileStorageSchema;
 }

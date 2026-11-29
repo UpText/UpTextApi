@@ -10,6 +10,9 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Nodes;
 
 var builder = WebApplication.CreateBuilder(args);
+// Hosting request-start logs include query strings. File capabilities must not
+// be written to application logs; proxies must also redact the token parameter.
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var isDevelopment = builder.Environment.IsDevelopment();
 var secretResolver = SecretResolver.Default;
 
@@ -109,6 +112,9 @@ builder.Services.Configure<SqlLogOptions>(options =>
 });
 builder.Services.AddSingleton<IServiceConfigResolver, ServiceConfigResolver>();
 builder.Services.AddSingleton<ISqlWebApiExecutor, SqlWebApiExecutor>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<FileUrlSigner>();
+builder.Services.AddSingleton<ISqlFileStore, SqlFileStore>();
 builder.Services.AddSingleton<ISqlLog, SqlLog>();
 
 var sqlLogConnectionString = builder.Configuration[$"{SqlLogOptions.SectionName}:ConnectionString"];
@@ -178,6 +184,7 @@ app.MapSqlGeneratorUi();
 app.MapSqlImageFunc();
 app.MapSqlLog();
 app.MapSqlLogUi();
+app.MapFileDownloads();
 app.MapSqlWebApi();
 app.MapSqlWebSiteDefinition();
 app.MapServiceOpenApi();
