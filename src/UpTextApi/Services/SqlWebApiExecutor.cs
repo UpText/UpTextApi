@@ -110,6 +110,11 @@ public sealed class SqlWebApiExecutor(
             string.Equals(resource, "objects", StringComparison.OrdinalIgnoreCase) && HttpMethods.IsGet(request.Method))
             return ErrorResult(StatusCodes.Status410Gone, "Use signed file download URLs.");
 
+        if (serviceConfiguration.FileObjectSchema is not null &&
+            !string.IsNullOrWhiteSpace(serviceConfiguration.FileStorage.RootPath) &&
+            string.Equals(resource, "objects", StringComparison.OrdinalIgnoreCase) && HttpMethods.IsPost(request.Method))
+            return ErrorResult(StatusCodes.Status410Gone, "Use the binary file upload endpoint.");
+
         var sqlSchema = serviceConfiguration.SqlSchema;
         var connectionString = serviceConfiguration.SqlConnectionString;
 

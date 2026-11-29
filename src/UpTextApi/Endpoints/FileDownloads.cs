@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.Net.Http.Headers;
 using UpTextApi.Configuration;
 using UpTextApi.Services;
@@ -49,13 +50,19 @@ public static class FileDownloads
     }
 
     internal static async Task<IResult> DownloadAsync(string service, HttpContext context,
-        IServiceConfigResolver services, ISqlFileStore store, FileUrlSigner signer, CancellationToken cancellationToken)
+        IServiceConfigResolver services, IFileStorage store, FileUrlSigner signer, CancellationToken cancellationToken)
     {
         PrivateResponse(context);
         if (!Enabled(services, service)) return Results.NotFound();
         var grant = signer.Validate(context.Request.Query["token"].ToString(), service);
         if (grant is null) return Results.Unauthorized();
-        var file = await store.ReadAsync(service, grant.Tenant, new(grant.BucketId, grant.ObjectPath), cancellationToken);
+        StoredFileContent? file;
+        try { file = await store.OpenReadAsync(service, grant.Tenant, new(grant.BucketId, grant.ObjectPath), cancellationToken); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqlException)
+        {
+            context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("FileDownloads").LogError(ex, "File download failed for service {Service}", service);
+            return Results.Problem("File storage is unavailable. Please try again.", statusCode: 503);
+        }
         if (file is null) return Results.NotFound();
         // Active content must not execute under the API's origin.
         var safeInline = file.ContentType.ToLowerInvariant() is
@@ -67,8 +74,8 @@ public static class FileDownloads
         if (safeInline)
             context.Response.Headers.ContentDisposition = new ContentDispositionHeaderValue("inline") { FileNameStar = fileName }.ToString();
         return safeInline
-            ? Results.File(file.Data, file.ContentType)
-            : Results.File(file.Data, "application/octet-stream", fileName);
+            ? Results.Stream(file.Content, file.ContentType, enableRangeProcessing: true)
+            : Results.Stream(file.Content, "application/octet-stream", fileName, enableRangeProcessing: true);
     }
 
     private static bool Enabled(IServiceConfigResolver services, string service) =>

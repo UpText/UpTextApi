@@ -116,7 +116,7 @@ public class FileDownloadTests
         var context = Context();
         context.Request.QueryString = new("?token=" + signed.Token + "&tenant=tenant-b&object_path=other");
         var store = new Store();
-        var result = await FileDownloads.DownloadAsync("crmapi", context, new Resolver(), store, Signer(), default);
+        var result = await FileDownloads.DownloadAsync("crmapi", context, new Resolver(), new FileStorage(new Resolver(), store), Signer(), default);
         Assert.Multiple(() =>
         {
             Assert.That(store.LastTenant, Is.EqualTo("tenant-a"));
@@ -133,7 +133,7 @@ public class FileDownloadTests
         var signed = Signer().Sign("crmapi", "tenant-a", File, DateTimeOffset.UtcNow.AddHours(1));
         var context = Context();
         context.Request.QueryString = new("?token=" + signed.Token);
-        var result = await FileDownloads.DownloadAsync("crmapi", context, new Resolver(), new Store { ContentType = contentType }, Signer(), default);
+        var result = await FileDownloads.DownloadAsync("crmapi", context, new Resolver(), new FileStorage(new Resolver(), new Store { ContentType = contentType }), Signer(), default);
         Assert.That(((IFileHttpResult)result).ContentType, Is.EqualTo("application/octet-stream"));
         Assert.That(((IFileHttpResult)result).FileDownloadName, Is.EqualTo("download"));
     }
@@ -143,7 +143,7 @@ public class FileDownloadTests
     {
         var store = new Store();
         var context = Context();
-        var result = await FileDownloads.DownloadAsync("crmapi", context, new Resolver(), store, Signer(), default);
+        var result = await FileDownloads.DownloadAsync("crmapi", context, new Resolver(), new FileStorage(new Resolver(), store), Signer(), default);
         Assert.That(((IStatusCodeHttpResult)result).StatusCode, Is.EqualTo(401));
         Assert.That(store.Calls, Is.Zero);
     }
@@ -167,6 +167,7 @@ public class FileDownloadTests
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = Path.GetTempPath(), Args = [] });
         builder.Services.AddSingleton<IServiceConfigResolver>(new Resolver());
         builder.Services.AddSingleton<ISqlFileStore>(new Store());
+        builder.Services.AddSingleton<IFileStorage, FileStorage>();
         builder.Services.AddSingleton(Signer());
         await using var app = builder.Build();
         app.MapFileDownloads();
@@ -183,6 +184,7 @@ public class FileDownloadTests
         builder.Services.AddSingleton<IConfiguration>(Config());
         builder.Services.AddSingleton<IServiceConfigResolver>(new Resolver());
         builder.Services.AddSingleton<ISqlFileStore>(new Store());
+        builder.Services.AddSingleton<IFileStorage, FileStorage>();
         builder.Services.AddSingleton(Signer());
         await using var app = builder.Build();
         app.MapFileDownloads();
@@ -218,6 +220,7 @@ public class FileDownloadTests
 
     private sealed class Store : ISqlFileStore
     {
+        public Task CreateAsync(string service, string tenant, NewStoredFile file, CancellationToken ct) => throw new NotSupportedException();
         public int Calls;
         public string? LastTenant;
         public FileReference? LastFile;

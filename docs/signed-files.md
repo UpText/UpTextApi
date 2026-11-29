@@ -83,7 +83,8 @@ bundled/public assets; tenant-private uploaded branding requires authentication.
 
 The file access policy in this phase matches existing CRM tenant-wide access.
 This is not note-level authorization. SQL file responses still buffer bytes as
-before; streaming and external object storage are follow-up work.
+before. Optional filesystem storage streams new file uploads and downloads;
+see `filesystem-storage.md`. The signed URL contract does not depend on storage type.
 
 ## Verification
 

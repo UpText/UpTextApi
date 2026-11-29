@@ -72,6 +72,7 @@ builder.Services.AddRateLimiter(options =>
 });
 builder.Services.AddHealthChecks()
     .AddCheck<ConfigurationHealthCheck>("configuration", tags: ["ready"])
+    .AddCheck<FileStorageHealthCheck>("file-storage", tags: ["ready"])
     .AddCheck<SqlServicesHealthCheck>("sql", tags: ["ready"]);
 builder.Services.Configure<CorsOptions>(builder.Configuration.GetSection(CorsOptions.SectionName));
 builder.Services.AddCors(options =>
@@ -115,6 +116,7 @@ builder.Services.AddSingleton<ISqlWebApiExecutor, SqlWebApiExecutor>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<FileUrlSigner>();
 builder.Services.AddSingleton<ISqlFileStore, SqlFileStore>();
+builder.Services.AddSingleton<IFileStorage, FileStorage>();
 builder.Services.AddSingleton<ISqlLog, SqlLog>();
 
 var sqlLogConnectionString = builder.Configuration[$"{SqlLogOptions.SectionName}:ConnectionString"];
@@ -184,6 +186,7 @@ app.MapSqlGeneratorUi();
 app.MapSqlImageFunc();
 app.MapSqlLog();
 app.MapSqlLogUi();
+app.MapFileUploads();
 app.MapFileDownloads();
 app.MapSqlWebApi();
 app.MapSqlWebSiteDefinition();
