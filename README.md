@@ -20,7 +20,7 @@ source.
 
 ## How It Works
 
-<img src="docs/diagrams/architecture.png" alt="An app sends HTTP requests to UpTextApi, which executes stored procedures in SQL Server" width="500">
+<img src="docs/diagrams/architecture.png" alt="An app sends HTTP requests to UpTextApi, which executes stored procedures in SQL Server" width="800">
 
 Your application sends HTTP requests to UpTextApi. UpTextApi invokes the
 corresponding SQL Server stored procedure and returns the result to the
