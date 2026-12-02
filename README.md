@@ -2,64 +2,45 @@
 
 `UpTextApi` turns SQL Server stored procedures into a REST API.
 
-You define your API in SQL, not in controllers:
+Define your API in SQL by writing stored procedures such as `customers_get`,
+`customers_post`, `customers_put`, and `customers_delete`. Configure UpTextApi
+with your SQL Server database and schema, then run it from Docker Hub or from
+source.
 
-- Create stored procedures like `customers_get`, `customers_post`, `customers_put`, and `customers_delete`
-- Point `UpTextApi` at a SQL Server database and schema
-- Run the app as a container from Docker Hub or from source
-- Get REST endpoints, JWT protection, OpenAPI, and Swagger UI automatically
-- Genereate CRUD procedures from your tables
+## Features
 
-It is built for developers that want a simple SQL-first API layer with very little moving code.
+- Define REST resources in your SQL editor and control the SQL that runs against your database.
+- Generate starter CRUD procedures from existing tables.
+- Generate an OpenAPI document for each service and explore it in Swagger UI.
+- Issue JWTs from login endpoints and protect routes using stored procedure parameters.
+- Support paging, sorting, filtering, and binary responses through stored procedures.
+- Host multiple services in one container, each with its own database connection and procedure schema.
+- Limit the service account to executing procedures in the configured schema.
+- Use SQL logging to troubleshoot errors and track procedure execution times.
 
-If you now SQL and your database this tool is for you.
-
-## What It Gives You
-
-- SQL-first REST API from stored procedures
-- Use your SQL editor to develop the API
-- Avoid dynamic SQL generated in the API code
-- Control the SQL hitting your database
-- Find and solve problems fast by checking procedure performance 
-- SQL Server native support
-- All REST resources are defined in SQL
-- Run from the `uptext/uptextapi` Docker image
-- Run from source with `dotnet run`
-- Automatic OpenAPI generation per service
-- Built-in Swagger UI
-- JWT token creation for login endpoints
-- JWT-based endpoint protection using SQL parameter naming
-- Paging and sorting support through stored procedure parameters
-- Binary/file responses from SQL
-- Multi-service support through configuration
-- Better security by using different SQL Schema for your data and procedures
-- Create an api-user on SQL Server that can only execute stored procedures in a given schema
-
-A real world CRM app is 
 ## How It Works
 
-<img src="docs/diagrams/architecture.png" alt="App communicating with UpTextApi using JSON over HTTP, and UpTextApi executing stored procedures stored inside SQL Server" width="500">
+<img src="docs/diagrams/architecture.png" alt="An app sends HTTP requests to UpTextApi, which executes stored procedures in SQL Server" width="500">
 
-This diagram shows how most business applications work. There is an app talking to an api over the internet using the http protocol and json. 
-The api is normally a custom app. Here we just use UpTextApi and just write the stored procedures. 
-This is safer, faster and we can use our sql knowledge. It is safer because the  Api needs only access to execute stored procedures. You are in complete control of the SQL being used. We eliminate the dynamic sql often generated in the api layer. 
-Use your existing SQL editor and  workflow.
-In production you can trace the performance on each call. 
+Your application sends HTTP requests to UpTextApi. UpTextApi invokes the
+corresponding SQL Server stored procedure and returns the result to the
+application. You write the procedures in your existing SQL editor, and the API
+layer calls them without generating dynamic SQL for your queries.
 
+UpTextApi maps HTTP methods to stored procedure names. With a service named
+`api` configured to use the SQL schema `api`, the routes map as follows.
 
+| HTTP request | Stored procedure call |
+| --- | --- |
+| `GET /api/customers` | `EXEC api.customers_get` |
+| `GET /api/customers/1` | `EXEC api.customers_get @id = 1` |
+| `POST /api/customers` | `EXEC api.customers_post` |
+| `PUT /api/customers/1` | `EXEC api.customers_put @id = 1` |
+| `DELETE /api/customers/1` | `EXEC api.customers_delete @id = 1` |
 
-`UpTextApi` maps HTTP verbs to stored procedure names:
-
-- `GET /api/customers` -> `api.customers_get`
-- `GET /api/customers/1` -> `api.customers_get @id = 1`
-- `POST /api/customers` -> `api.customers_post`
-- `PUT /api/customers/1` -> `api.customers_put @id = 1`
-- `DELETE /api/customers/1` -> `api.customers_delete @id = 1`
-
-The `api` part part of the request refers to a service definition in the configuration. Each service points to:
-
-- a SQL connection string
-- a SQL schema that contains the API stored procedures
+The first segment of the URL identifies the service in the configuration. Each
+service specifies a SQL Server connection string and the schema that contains
+its API procedures.
 
 Example:
 
@@ -76,9 +57,9 @@ Example:
 }
 ```
 
-Thus many api's can be hosted by a single container. Also the service user should only have exec permission on the api schema. 
+A single container can host several services. Grant each service account permission to execute procedures in its configured API schema.
 
-## Proof of concept: UpTextCRM powered by UpTextApi
+## UpTextCRM example
 
 UpTextCRM shows how UpTextApi can serve as the backend for a complete CRM
 application, with companies, contacts, deals, tasks, and notes. Its React frontend
@@ -86,9 +67,9 @@ calls the `crmapi` service over HTTP, and UpTextApi executes the corresponding
 SQL Server stored procedures. CRM tables live in the `crm` schema, while API
 procedures live in `crmapi`.
 
-Try the [UpTextCRM app](https://crm.uptext.com/#login/demox/demo@local.com) using demo / demo@local.com / demo123+
+Sign in with tenant `demo`, email `demo@local.com`, and password `demo123+`. [Open UpTextCRM](https://crm.uptext.com/#login/demox/demo@local.com)
 
-[UpTextApi home page](https://api.uptext.com) to explore the API tools. The HomeKey secret is "DemoKey"
+Enter `DemoKey` as the HomeKey to explore the API tools. [Open the UpTextApi home page](https://api.uptext.com)
 
 ### Multi-Tenant Architecture
 
@@ -107,7 +88,7 @@ Tenant separation is therefore enforced by the SQL procedures using authenticate
 claims. New procedures must apply the same tenant checks, including when looking
 up related records.
 
-### API Home Page And Developer Tools
+### API home page and developer tools
 
 The API home page provides a starting point for the configured services:
 
@@ -173,9 +154,9 @@ Useful built-in routes:
 - `/swagger.json`
 - `/api/swagger.json`
 
-### 2. OR run from source with DOTNET
+### 2. Alternatively, run from source with .NET
 
-For containers, the recommended approach is environment variables. If you run from source, you can also use [`src/UpTextApi/appsettings.json`](src/UpTextApi/appsettings.json).
+Use environment variables to configure the container. When running from source, you can also use [`src/UpTextApi/appsettings.json`](src/UpTextApi/appsettings.json).
 
 Minimal configuration example:
 
@@ -223,9 +204,7 @@ At runtime, `{{secret:uptextapi_sql_password}}` is resolved from either an envir
 
 ### CORS configuration
 
-CORS is now fully configuration-driven.
-
-Set allowed origins in:
+Configure the allowed CORS origins in the file or environment variables for your deployment.
 
 - [`src/UpTextApi/appsettings.Development.json`](src/UpTextApi/appsettings.Development.json) for local development
 - [`src/UpTextApi/appsettings.json`](src/UpTextApi/appsettings.json) or environment variables for shared environments and containers
@@ -245,9 +224,9 @@ Example:
 
 If `Cors:AllowedOrigins` is empty, `UpTextApi` does not send CORS allow headers, so cross-origin browser requests are not allowed.
 
-### 3. Create the SQL service user and api schema
+### 3. Create the SQL service user and API schema
 
-`UpTextApi` only needs permission to connect to the database and execute stored procedures in the configured schema. Using a dedicated service login instead of `sa` keeps local setup closer to production and limits the blast radius if the API credentials are exposed.
+`UpTextApi` only needs permission to connect to the database and execute stored procedures in the configured schema. Using a dedicated service login instead of `sa` keeps local setup closer to production and limits what someone can access if the API credentials are exposed.
 
 Run this in SQL Server before starting the API:
 
@@ -291,7 +270,7 @@ This matches the example connection string above and gives `UpTextApi` access to
   -e SqlLog__CleanupBatchSize=5000 \
 ```
 
-Inside Docker, `localhost` refers to the API container itself. Use `host.docker.internal` when SQL Server runs on your host machine, or the SQL Server container's service name when both containers share a Docker network. If SQL Server runs elsewhere, use its hostname. The logging connection string is configured separately from `Services__api__SqlConnectionString`; set both even when they use the same database.
+Inside Docker, `localhost` refers to the API container itself. Use `host.docker.internal` when SQL Server runs on your host machine, or the SQL Server container's service name when both containers share a Docker network. If SQL Server runs elsewhere, use its hostname. Set the logging connection string separately from `Services__api__SqlConnectionString`, even when both use the same database.
 
 Environment variables use double underscores (`__`) for nested settings and override the corresponding JSON settings. The SQL user, table, and permissions described here are required for either way of running the API.
 
@@ -361,8 +340,8 @@ Open `/sql-log-view` for a browser-based query and paging interface. It displays
 
 Get aggregate totals for one service with
 `GET /ServiceLogStatus?service=api`. The response contains call, user-error, and
-SQL-error counts for the rolling last hour, today since SQL Server midnight,
-and all time.
+SQL-error counts for the past hour, since midnight in SQL Server's time zone,
+and across all retained entries.
 
 The home page displays these totals for every configured service. Each value
 links to `/sql-log-view` with the matching service, time, and error filters.
@@ -441,7 +420,7 @@ The generated OpenAPI document for the demo service is here:
 
 ### 1. Create the demo database in SSMS
 
-Open a new query window in SSMS as a sufficiently privileged login such as `sa`, then run the full script below. It creates everything needed for the demo in one go.
+Open a new query window in SSMS as a sufficiently privileged login such as `sa`, then run the full script below. It creates the database objects and inserts the sample data.
 
 ```sql
 USE master;
@@ -764,9 +743,7 @@ You can extend the demo with:
 
 ## JWT Authentication
 
-JWT is built in.
-
-Two important conventions are used:
+UpTextApi uses stored procedure names and parameters to issue JWTs and protect endpoints.
 
 ### 1. `login_post` can generate a token
 
@@ -782,8 +759,7 @@ claims. The API verifies the request's `password` against that hash before issui
 a token. The output hash is removed before constructing claims or responses.
 After successful verification, the API responds with
 `200 OK` and `Content-Type: text/plain`. The response body is the raw JWT token,
-without JSON wrapping or quotation marks:
-
+without JSON wrapping or quotation marks.
 
 If the credentials do not match, return no rows. `UpTextApi` responds with `401 Unauthorized`
 and `{"message":"Invalid username or password"}`.
@@ -794,8 +770,7 @@ Registration and password-change procedures that accept `@passwordHash` receive 
 Argon2id hash derived automatically from the incoming `password`. Each hash uses a
 cryptographically random 16-byte salt, 19 MiB of memory, 2 iterations, parallelism 1,
 and a 32-byte result. The encoded value includes the algorithm, version, parameters,
-salt, and hash. Store it verbatim in a `varchar(256)` or `nvarchar(256)` column; no
-separate salt column or shared secret is needed. Client-supplied `passwordHash`
+salt, and hash. Store the complete encoded value in a `varchar(256)` or `nvarchar(256)` column. Client-supplied `passwordHash`
 values are ignored. A missing password supplies SQL NULL; creation procedures must
 reject it, and update procedures must handle it explicitly.
 
@@ -948,7 +923,7 @@ FROM (VALUES
 GO
 ```
 
-For the full shape, see [`src/UpTextApi/Docs/ServiceOpenApi.md`](src/UpTextApi/Docs/ServiceOpenApi.md).
+For the full list of metadata fields, see [`src/UpTextApi/Docs/ServiceOpenApi.md`](src/UpTextApi/Docs/ServiceOpenApi.md).
 
 ## SQL Generator
 
@@ -996,7 +971,7 @@ It defaults to `dbo` and is included in the SQL generator UI URL.
 
 ## Paging, Sorting, And Filtering
 
-If your procedure supports these parameters, `UpTextApi` knows how to populate them:
+UpTextApi populates the following parameters when a stored procedure declares them.
 
 - `@first_row`
 - `@last_row`
@@ -1014,7 +989,7 @@ For successful collection `GET` responses, `UpTextApi` also emits a `Content-Ran
 
 ## Useful Stored Procedure Conventions
 
-These conventions are recognized by the runtime:
+UpTextApi recognizes the following stored procedure conventions.
 
 - `@id` is filled from `/resource/{id}` when not present in the query string
 - `@requestBody` receives the raw request body
@@ -1024,8 +999,6 @@ These conventions are recognized by the runtime:
 - `@body` output can replace the normal response payload
 - `@total_rows` output can control paging totals
 - non-zero SQL return values are used as HTTP status codes
-
-This lets you keep more API behavior inside SQL when needed.
 
 ## Binary Responses
 
@@ -1040,11 +1013,11 @@ then `UpTextApi` returns that as a binary HTTP response.
 
 ## Why Teams Use This
 
-- Very low ceremony for CRUD APIs
-- SQL-centric development model
+- Define CRUD endpoints with a small set of stored procedure conventions
+- Develop and maintain the API in SQL
 - Good fit for internal apps, admin tools, and line-of-business systems
 - Easy to expose existing database logic as HTTP
-- Swagger and JWT come built in instead of as extra projects
+- Use built-in Swagger UI and JWT authentication
 
 ## Notes
 
@@ -1076,7 +1049,7 @@ Configuration can come from:
 
 ## Next Things To Add
 
-Good additions for this project could be:
+Possible additions include the following.
 
 - a sample database script under `/samples`
 - a `docker-compose.yml` with SQL Server and `UpTextApi`
@@ -1084,7 +1057,7 @@ Good additions for this project could be:
 - example login/auth SQL scripts
 - integration tests for the CRUD flow
 
-## Running The UpTextCrm Stack With Docker Compose
+## Run the UpTextCRM stack with Docker Compose
 
 The [UpCrmCompose project](https://github.com/UpText/UpCrmCompose) brings together:
 
@@ -1107,8 +1080,7 @@ Copy the example configuration:
 cp .env.example .env
 ```
 
-Edit `.env` to set passwords, the JWT secret, and public URLs, and set unused ports, then start the stack
-from the `UpCrmCompose` directory:
+Set the passwords, JWT secret, and public URLs in `.env`. Choose available ports, then start the stack from the `UpCrmCompose` directory.
 
 ```bash
 docker compose up --build -d
@@ -1118,7 +1090,7 @@ Compose waits for SQL Server to become healthy and for database initialization t
 complete before starting the API. Configuration connects the frontend to the API
 and the API to SQL Server. An override also supports an existing SQL Server.
 
-Please refer to the local README.md for more information.
+See the README in the UpCrmCompose repository for details.
 
 ## Microsoft Entra login
 
