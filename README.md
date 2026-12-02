@@ -88,7 +88,7 @@ procedures live in `crmapi`.
 
 Try the [UpTextCRM app](https://crm.uptext.com/#login/demox/demo@local.com) using demo / demo@local.com / demo123+
 
-[UpTextApi home page](https://api.uptext.com) to explore the API tools. The HomeKey is DemoKey
+[UpTextApi home page](https://api.uptext.com) to explore the API tools. The HomeKey secret is "DemoKey"
 
 ### Multi-Tenant Architecture
 
@@ -173,7 +173,7 @@ Useful built-in routes:
 - `/swagger.json`
 - `/api/swagger.json`
 
-### 2. Configure a service
+### 2. OR run from source with DOTNET
 
 For containers, the recommended approach is environment variables. If you run from source, you can also use [`src/UpTextApi/appsettings.json`](src/UpTextApi/appsettings.json).
 
@@ -245,11 +245,27 @@ Example:
 
 If `Cors:AllowedOrigins` is empty, `UpTextApi` does not send CORS allow headers, so cross-origin browser requests are not allowed.
 
+### 3. Create the SQL service user and api schema
+
+`UpTextApi` only needs permission to connect to the database and execute stored procedures in the configured schema. Using a dedicated service login instead of `sa` keeps local setup closer to production and limits the blast radius if the API credentials are exposed.
+
+Run this in SQL Server before starting the API:
+
+```sql
+CREATE LOGIN upservice WITH PASSWORD = 'VerySecret!321';
+CREATE SCHEMA api AUTHORIZATION dbo;
+CREATE USER upservice FOR LOGIN upservice;
+GRANT CONNECT TO upservice;
+GRANT EXECUTE ON SCHEMA::[api] TO upservice;
+```
+
+This matches the example connection string above and gives `UpTextApi` access to execute procedures in the `api` schema without broader database permissions. If you enable SQL logging, create the log table and grant its permissions in the SQL logging setup below.
+
 ### SQL logging
 
 `UpTextApi` can write one row per API execution to SQL Server. This is useful when you want a simple audit trail for requests, status codes, execution time, generated SQL exec strings, request bodies, response bodies, and unexpected errors.
 
-Configure it with a `SqlLog` section:
+**Running from source with .NET:** Add the `SqlLog` section below at the root of [`src/UpTextApi/appsettings.json`](src/UpTextApi/appsettings.json), alongside `Services`. For local development, you can put it in [`src/UpTextApi/appsettings.Development.json`](src/UpTextApi/appsettings.Development.json) instead when running with the `Development` environment. This example uses `localhost` because the API runs directly on your machine.
 
 ```json
 {
@@ -264,16 +280,20 @@ Configure it with a `SqlLog` section:
 }
 ```
 
-The equivalent Docker environment variables are:
+**Running with Docker:** Pass the equivalent environment variables to the container. Editing the source checkout's `appsettings.json` does not change the published Docker image. Add these `-e` options to the `docker run` command above, before `uptext/uptextapi`:
 
-```text
-SqlLog__ConnectionString=Server=...
-SqlLog__Schema=api
-SqlLog__TableName=log
-SqlLog__CleanupEnabled=true
-SqlLog__RetentionDays=30
-SqlLog__CleanupBatchSize=5000
+```bash
+  -e 'SqlLog__ConnectionString=Server=host.docker.internal,1433;Initial Catalog=MyDb;User ID=upservice;Password=VerySecret!321;Encrypt=False;TrustServerCertificate=True;' \
+  -e SqlLog__Schema=api \
+  -e SqlLog__TableName=log \
+  -e SqlLog__CleanupEnabled=true \
+  -e SqlLog__RetentionDays=30 \
+  -e SqlLog__CleanupBatchSize=5000 \
 ```
+
+Inside Docker, `localhost` refers to the API container itself. Use `host.docker.internal` when SQL Server runs on your host machine, or the SQL Server container's service name when both containers share a Docker network. If SQL Server runs elsewhere, use its hostname. The logging connection string is configured separately from `Services__api__SqlConnectionString`; set both even when they use the same database.
+
+Environment variables use double underscores (`__`) for nested settings and override the corresponding JSON settings. The SQL user, table, and permissions described here are required for either way of running the API.
 
 Notes:
 
@@ -355,23 +375,6 @@ Typical uses:
 - capture unexpected SQL or application errors for later review
 
 If logging is enabled, every executed endpoint writes a row to the configured log table.
-
-### 3. Create the SQL service user
-
-`UpTextApi` only needs permission to connect to the database and execute stored procedures in the configured schema. Using a dedicated service login instead of `sa` keeps local setup closer to production and limits the blast radius if the API credentials are exposed.
-
-Run this in SQL Server before starting the API:
-
-```sql
-CREATE LOGIN upservice WITH PASSWORD = 'VerySecret!321';
-CREATE SCHEMA api AUTHORIZATION dbo;
-CREATE USER upservice FOR LOGIN upservice;
-GRANT CONNECT TO upservice;
-GRANT EXECUTE ON SCHEMA::[api] TO upservice;
-GRANT SELECT, INSERT, UPDATE, DELETE ON [api].[log] TO upservice;
-```
-
-This matches the example connection string above and gives `UpTextApi` access to execute procedures in the `api` schema and write to `api.log` without broader database permissions.
 
 ### 4. Create stored procedures
 
