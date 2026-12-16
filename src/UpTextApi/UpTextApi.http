@@ -44,3 +44,13 @@ GET {{UpTextApi_HostAddress}}/northwind/Categories
 Accept: application/json
 
 ###
+# Minimal API: lambda
+GET {{UpTextApi_HostAddress}}/favicon.svg
+Accept: application/json
+
+###
+# Minimal API: lambda
+GET {{UpTextApi_HostAddress}}/docs
+Accept: application/json
+
+###

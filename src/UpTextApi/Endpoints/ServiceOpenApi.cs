@@ -424,18 +424,14 @@ public static class ServiceOpenApi
             }
         };
 
-        var schema = operation.RequestBody.Content["application/json"].Schema as OpenApiSchema;
-        if (schema is null)
+        if (operation.RequestBody.Content?.TryGetValue("application/json", out var mediaType) != true ||
+            mediaType?.Schema is not OpenApiSchema { Properties: { } properties } ||
+            string.IsNullOrEmpty(openApiParameter.Name))
         {
             return;
         }
 
-        if (schema.Properties is null)
-        {
-            return;
-        }
-
-        schema.Properties[openApiParameter.Name] = CreateParameterSchema(param, openApiParameter.Description);
+        properties[openApiParameter.Name] = CreateParameterSchema(param, openApiParameter.Description);
     }
 
     private static void ApplySchemaMetadata(OpenApiSchema schema, SqlOpenApiParameterInfo param)

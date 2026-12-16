@@ -173,7 +173,12 @@ public class FileStorageTests
     [Test]
     public void UnwritableDirectory_DoesNotFallBackToSql()
     {
-        if (OperatingSystem.IsWindows() || Environment.UserName == "root") Assert.Ignore("Requires Unix file permissions and a non-root user.");
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root")
+        {
+            Assert.Ignore("Requires Unix file permissions and a non-root user.");
+            return;
+        }
+
         var metadata = new Metadata();
         try
         {

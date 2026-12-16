@@ -1,8 +1,7 @@
 using System.Data;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Png;
+using SkiaSharp;
 using UpTextApi.Configuration;
 
 namespace UpTextApi.Endpoints;
@@ -88,37 +87,42 @@ public static partial class SqlImageFunc
                 return Results.Text("Image not found.", "text/plain", statusCode: StatusCodes.Status404NotFound);
             }
 
-            if (raw)
-            {
-                var rawBytes = TryExtractBmpFromOle(blob) ?? blob;
-                return Results.File(rawBytes, "application/octet-stream", enableRangeProcessing: false, lastModified: null)
-                    .WithCache();
-            }
-
-            var processed = TryExtractBmpFromOle(blob) ?? blob;
-
-            try
-            {
-                await using var inStream = new MemoryStream(processed, writable: false);
-                await using var outStream = new MemoryStream();
-                using var image = await Image.LoadAsync(inStream, cancellationToken);
-                await image.SaveAsync(outStream, new PngEncoder(), cancellationToken);
-
-                return Results.File(outStream.ToArray(), "image/png", enableRangeProcessing: false, lastModified: null)
-                    .WithCache();
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Failed to decode image; returning raw bytes.");
-                return Results.File(blob, "application/octet-stream", enableRangeProcessing: false, lastModified: null)
-                    .WithCache();
-            }
+            var (bytes, contentType) = PrepareImage(blob, raw, logger, cancellationToken);
+            return Results.File(bytes, contentType).WithCache();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Unhandled error in GetCategoryImage");
             return Results.Text("Unhandled server error.", "text/plain", statusCode: StatusCodes.Status500InternalServerError);
         }
+    }
+
+    internal static (byte[] Bytes, string ContentType) PrepareImage(
+        byte[] blob, bool raw, ILogger logger, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var processed = TryExtractBmpFromOle(blob) ?? blob;
+        if (raw)
+        {
+            return (processed, "application/octet-stream");
+        }
+
+        using var stream = new MemoryStream(processed, writable: false);
+        using var codec = SKCodec.Create(stream);
+        using var image = codec is null ? null : SKBitmap.Decode(codec);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var png = image?.Encode(SKEncodedImageFormat.Png, 100);
+        if (png is null)
+        {
+            logger.LogWarning("Failed to convert image to PNG; returning raw bytes.");
+            return (blob, "application/octet-stream");
+        }
+
+        return (png.ToArray(), "image/png");
     }
 
     private static async Task<byte[]?> ReadCategoryImageAsync(
