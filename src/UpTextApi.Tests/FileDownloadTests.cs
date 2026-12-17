@@ -243,16 +243,11 @@ public class FileDownloadTests
     private sealed class BodyFeature : IHttpRequestBodyDetectionFeature { public bool CanHaveBody => true; }
     private sealed class Secrets : ISecretResolver { public string Resolve(string value) => value; }
     private sealed class Clock(DateTimeOffset now) : TimeProvider { public DateTimeOffset Now = now; public override DateTimeOffset GetUtcNow() => Now; }
-    private sealed class Log : ISqlLog
+    private sealed class Log : ISqlLogQueue
     {
-        public Task EnsureTableAsync(CancellationToken cancellationToken = default) => throw new AssertionException("No file SQL logging");
-        public Task<long> PurgeOlderThanAsync(TimeSpan retention, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<ServiceLogStatusResult> ReadServiceStatusAsync(string service, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<SqlProcedureSource?> ReadProcedureSourceAsync(string procedure, string? connectionString = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<SqlLogRow>> ReadAsync(string? service, int? maxHours, int? aboveTime,
-            bool? onlySqlError, bool? userError, bool? today, string? procedure, int fromRow, int toRow,
-            SqlLogSortColumn sortColumn, SqlLogSortDirection sortDirection, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task LogAsync(SqlLogEntry entry, CancellationToken cancellationToken = default) => throw new AssertionException("No file SQL logging");
+        public bool Enabled => true;
+        public ValueTask EnqueueAsync(SqlLogEntry entry, CancellationToken cancellationToken) =>
+            throw new AssertionException("No file SQL logging");
     }
     private sealed class EnvironmentStub : IHostEnvironment
     {

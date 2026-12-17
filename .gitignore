@@ -21,3 +21,5 @@ _ReSharper.Caches/
 
 # Local development config
 src/UpTextApi/appsettings.Development.json
+
+/.env

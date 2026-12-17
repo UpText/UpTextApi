@@ -1,7 +1,6 @@
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -18,10 +17,11 @@ public sealed class SqlWebApiExecutor(
     IServiceConfigResolver serviceConfigResolver,
     IMemoryCache memoryCache,
     IConfiguration configuration,
-    ISqlLog sqlLog,
+    ISqlLogQueue sqlLogQueue,
     ILogger<SqlWebApiExecutor> logger,
     IHostEnvironment environment) : ISqlWebApiExecutor
 {
+    private readonly ProcedureParameterCache parameterCache = new(memoryCache);
     private const string RedactedValue = "[REDACTED]";
 
     private static readonly string[] SensitiveParameterNameFragments =
@@ -38,7 +38,7 @@ public sealed class SqlWebApiExecutor(
 
     private static readonly JsonSerializerOptions TableJsonSerializerOptions = new()
     {
-        WriteIndented = true,
+        WriteIndented = false,
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         Converters =
@@ -70,11 +70,10 @@ public sealed class SqlWebApiExecutor(
             cancellationToken.ThrowIfCancellationRequested();
             var result = await ExecuteCoreAsync(request, service, resource, id, details,
                 cancellationToken, value => entry = value);
-            // ExecuteCoreAsync has disposed the reader, command and query connection.
-            // Never hold a query-pool slot while waiting for the logging pool.
+            // Release the query connection before waiting for queue capacity.
             if (entry is not null && !cancellationToken.IsCancellationRequested)
             {
-                await sqlLog.LogAsync(entry, cancellationToken);
+                await sqlLogQueue.EnqueueAsync(entry, cancellationToken);
             }
             return result;
         }
@@ -183,12 +182,6 @@ public sealed class SqlWebApiExecutor(
             }
         }
 
-        var requestHeaders = JsonSerializer.Serialize(
-            request.Headers.ToDictionary(
-                header => header.Key,
-                header => header.Value.ToArray(),
-                StringComparer.OrdinalIgnoreCase));
-
         await using var connection = new SqlConnection(connectionString);
         connection.InfoMessage += (_, args) => logger.LogInformation("PRINT:{Message}", args.Message);
         await using var command = new SqlCommand
@@ -205,9 +198,10 @@ public sealed class SqlWebApiExecutor(
             await connection.OpenAsync(cancellationToken);
             connectionOpened = true;
             cancellationToken.ThrowIfCancellationRequested();
-            ApplyParameters(command, request, id, requestBody, requestHeaders, requestJson,
+            await parameterCache.PopulateAsync(serviceConfiguration, command, cancellationToken);
+            ApplyParameters(command, request, id, requestBody, requestJson,
                 string.Equals(procedureName, "login_post", StringComparison.OrdinalIgnoreCase));
-            sqlExec = BuildSqlExecString(command);
+            if (sqlLogQueue.Enabled) sqlExec = BuildSqlExecString(command);
 
             string? jsonData = null;
             string? responseText = null;
@@ -243,18 +237,10 @@ public sealed class SqlWebApiExecutor(
                     }
                     else
                     {
-                        jsonData = SerializeDataTable(dataTable);
                         returnedRows = dataTable.Rows.Count;
                         totalRows = ResolveTotalRows(dataTable);
-
-                        if (dataTable.Rows.Count == 1 && (hasIdPath || HttpMethods.IsPost(request.Method)))
-                        {
-                            var array = JsonNode.Parse(jsonData);
-                            if (array?[0] is not null)
-                            {
-                                jsonData = array[0]!.ToJsonString();
-                            }
-                        }
+                        jsonData = SerializeDataTable(dataTable, returnedRows == 1 &&
+                            (hasIdPath || HttpMethods.IsPost(request.Method)));
                     }
                 }
             }
@@ -514,7 +500,7 @@ public sealed class SqlWebApiExecutor(
             CancellationToken cancellationToken,
             string jwt = "")
         {
-            if (!timer.IsRunning)
+            if (!sqlLogQueue.Enabled || !timer.IsRunning)
             {
                 return Task.FromResult(result);
             }
@@ -551,26 +537,9 @@ public sealed class SqlWebApiExecutor(
         HttpRequest request,
         string? id,
         string requestBody,
-        string requestHeaders,
         JsonNode? requestJson,
         bool isLogin)
     {
-        SqlParameter[] cachedParameters;
-        if (!memoryCache.TryGetValue(command.CommandText, out cachedParameters!))
-        {
-            SqlCommandBuilder.DeriveParameters(command);
-            cachedParameters = CloneParameters(command.Parameters);
-            memoryCache.Set(command.CommandText, cachedParameters, TimeSpan.FromSeconds(30));
-        }
-        else
-        {
-            command.Parameters.Clear();
-            foreach (var parameter in cachedParameters)
-            {
-                command.Parameters.Add(((ICloneable)parameter).Clone());
-            }
-        }
-
         ApplyRangeAndSortParameters(command, request.Query);
         ApplyQueryParameters(command, request.Query);
 
@@ -586,7 +555,9 @@ public sealed class SqlWebApiExecutor(
 
         if (command.Parameters.Contains("@requestHeaders"))
         {
-            command.Parameters["@requestHeaders"].Value = requestHeaders;
+            command.Parameters["@requestHeaders"].Value = JsonSerializer.Serialize(
+                request.Headers.ToDictionary(header => header.Key, header => header.Value.ToArray(),
+                    StringComparer.OrdinalIgnoreCase));
         }
 
         RemoveOptionalRangeAndSortParameters(command, request.Query);
@@ -758,17 +729,6 @@ public sealed class SqlWebApiExecutor(
         };
     }
 
-    private static SqlParameter[] CloneParameters(DbParameterCollection parameters)
-    {
-        var clone = new SqlParameter[parameters.Count];
-        for (var index = 0; index < parameters.Count; index++)
-        {
-            clone[index] = (SqlParameter)((ICloneable)parameters[index]).Clone();
-        }
-
-        return clone;
-    }
-
     internal static async Task<DataTable> ReadTableAsync(DbDataReader reader, CancellationToken cancellationToken, bool firstRowAvailable = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -789,13 +749,20 @@ public sealed class SqlWebApiExecutor(
         return table;
     }
 
-    private static string SerializeDataTable(DataTable table)
+    internal static string SerializeDataTable(DataTable table, bool singleObject)
     {
-        var tableData = table.Rows.OfType<DataRow>()
-            .Select(row => table.Columns.OfType<DataColumn>()
-                .ToDictionary(column => column.ColumnName, column => row[column]));
+        var columns = table.Columns.Cast<DataColumn>().ToArray();
+        Dictionary<string, object> ToObject(DataRow row)
+        {
+            var values = new Dictionary<string, object>(columns.Length);
+            foreach (var column in columns)
+                values.Add(column.ColumnName, row[column]);
+            return values;
+        }
 
-        return JsonSerializer.Serialize(tableData, TableJsonSerializerOptions);
+        return singleObject
+            ? JsonSerializer.Serialize(ToObject(table.Rows[0]), TableJsonSerializerOptions)
+            : JsonSerializer.Serialize(table.Rows.Cast<DataRow>().Select(ToObject), TableJsonSerializerOptions);
     }
 
     private static int? ResolveTotalRows(DataTable table)

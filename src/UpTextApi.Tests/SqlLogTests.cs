@@ -73,11 +73,11 @@ public class SqlLogTests
 
     [TestCase(0)]
     [TestCase(-1)]
-    public void PurgeOlderThanAsync_WithNonPositiveRetention_ThrowsForRetention(int days)
+    public async Task PurgeOlderThanAsync_WithNonPositiveRetention_ThrowsForRetention(int days)
     {
         var log = Create(new SqlLogOptions());
 
-        var exception = Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+        var exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
             await log.PurgeOlderThanAsync(TimeSpan.FromDays(days), 100));
 
         Assert.That(exception!.ParamName, Is.EqualTo("retention"));
@@ -85,11 +85,11 @@ public class SqlLogTests
 
     [TestCase(0)]
     [TestCase(-1)]
-    public void PurgeOlderThanAsync_WithNonPositiveBatchSize_ThrowsForBatchSize(int batchSize)
+    public async Task PurgeOlderThanAsync_WithNonPositiveBatchSize_ThrowsForBatchSize(int batchSize)
     {
         var log = Create(new SqlLogOptions());
 
-        var exception = Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+        var exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
             await log.PurgeOlderThanAsync(TimeSpan.FromDays(30), batchSize));
 
         Assert.That(exception!.ParamName, Is.EqualTo("batchSize"));
@@ -98,11 +98,11 @@ public class SqlLogTests
     [TestCase(null)]
     [TestCase("")]
     [TestCase(" \t\r\n")]
-    public void ReadProcedureSourceAsync_WithBlankProcedure_ThrowsForProcedure(string? procedure)
+    public async Task ReadProcedureSourceAsync_WithBlankProcedure_ThrowsForProcedure(string? procedure)
     {
         var log = Create(new SqlLogOptions());
 
-        var exception = Assert.ThrowsAsync<ArgumentException>(async () =>
+        var exception = await Assert.ThrowsAsync<ArgumentException>(async () =>
             await log.ReadProcedureSourceAsync(procedure!));
 
         Assert.That(exception!.ParamName, Is.EqualTo("procedure"));
@@ -110,22 +110,22 @@ public class SqlLogTests
 
     [TestCase(";")]
     [TestCase(" ; ; \t;")]
-    public void ReadProcedureSourceAsync_WithOnlyTerminators_ThrowsBeforeOpeningConnection(string procedure)
+    public async Task ReadProcedureSourceAsync_WithOnlyTerminators_ThrowsBeforeOpeningConnection(string procedure)
     {
         var log = Create(new SqlLogOptions { ConnectionString = InvalidConnectionString });
 
-        var exception = Assert.ThrowsAsync<ArgumentException>(async () =>
+        var exception = await Assert.ThrowsAsync<ArgumentException>(async () =>
             await log.ReadProcedureSourceAsync(procedure));
 
         Assert.That(exception!.ParamName, Is.EqualTo("procedure"));
     }
 
     [Test]
-    public void ReadAsync_WithUnknownSortColumn_ThrowsBeforeOpeningConnection()
+    public async Task ReadAsync_WithUnknownSortColumn_ThrowsBeforeOpeningConnection()
     {
         var log = Create(new SqlLogOptions { ConnectionString = InvalidConnectionString });
 
-        var exception = Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+        var exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
             await Read(log, (SqlLogSortColumn)999));
 
         Assert.That(exception!.ParamName, Is.EqualTo("sortColumn"));

@@ -13,10 +13,76 @@ namespace UpTextApi.Tests;
 public class SqlExecutionCancellationTests
 {
     [Test]
+    public async Task InvalidJson_QueuesLogBeforeWorkerStarts()
+    {
+        var resolver = new Resolver
+        {
+            Value = new ServiceConfiguration { SqlSchema = "crmapi", SqlConnectionString = "unused" }
+        };
+        var log = CreateQueue();
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var executor = new SqlWebApiExecutor(resolver, cache, new ConfigurationBuilder().Build(),
+            log, NullLogger<SqlWebApiExecutor>.Instance, new TestEnvironment());
+        var context = new DefaultHttpContext();
+        context.Request.Method = "POST";
+        context.Request.Body = new MemoryStream("{invalid}"u8.ToArray());
+
+        await executor.ExecuteAsync(context.Request, "crmapi", "deals", null, null, CancellationToken.None);
+
+        log.Complete();
+        var entries = new List<SqlLogEntry>();
+        await foreach (var entry in log.ReadAllAsync(default)) entries.Add(entry);
+        Assert.That(entries, Has.Count.EqualTo(1));
+        Assert.That(entries[0].ReturnValue, Is.EqualTo(400));
+    }
+
+    private static SqlLogQueue CreateQueue() => new(Microsoft.Extensions.Options.Options.Create(
+        new SqlLogOptions { ConnectionString = "unused", QueueCapacity = 1 }));
+
+    [Test]
+    public async Task FullQueue_WaitsForCapacityAndHonorsCancellation()
+    {
+        var queue = CreateQueue();
+        var entry = new SqlLogEntry("test", "1", 200, "", "", "", "", "");
+        await queue.EnqueueAsync(entry, default);
+        using var cancellation = new CancellationTokenSource();
+        var pending = queue.EnqueueAsync(entry, cancellation.Token);
+        Assert.That(pending.IsCompleted, Is.False);
+        cancellation.Cancel();
+        await Assert.CatchAsync<OperationCanceledException>(async () => await pending);
+    }
+
+    [Test]
+    public async Task Stop_DrainsAcceptedEntriesInOrderEvenAfterRequestCancellation()
+    {
+        var queue = CreateQueue();
+        var log = new RecordingLog();
+        using var writer = new SqlLogWriter(queue, log, NullLogger<SqlLogWriter>.Instance);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var request = new CancellationTokenSource();
+        var first = new SqlLogEntry("first", "1", 200, "", "", "", "", "");
+        await queue.EnqueueAsync(first, request.Token);
+        request.Cancel();
+        await writer.StartAsync(timeout.Token);
+        await queue.EnqueueAsync(first with { ApiName = "second" }, timeout.Token);
+        await writer.StopAsync(timeout.Token);
+        Assert.That(log.Names, Is.EqualTo(new[] { "first", "second" }));
+    }
+
+    [Test]
+    public async Task DisabledQueue_DiscardsEntries()
+    {
+        var queue = new SqlLogQueue(Microsoft.Extensions.Options.Options.Create(new SqlLogOptions()));
+        await queue.EnqueueAsync(new SqlLogEntry("test", "1", 200, "", "", "", "", ""), default);
+        queue.Complete();
+        await foreach (var _ in queue.ReadAllAsync(default)) Assert.Fail("Logging is disabled");
+    }
+
+    [Test]
     public async Task CanceledRequest_DoesNotResolveServiceOpenConnectionOrLog()
     {
         var resolver = new Resolver();
-        var log = new RecordingLog();
+        var log = new RecordingQueue();
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var executor = new SqlWebApiExecutor(resolver, cache, new ConfigurationBuilder().Build(),
             log, NullLogger<SqlWebApiExecutor>.Instance, new TestEnvironment());
@@ -51,7 +117,7 @@ public class SqlExecutionCancellationTests
                 SqlConnectionString = $"Server=127.0.0.1,{port};User ID=test;Password=test;Connect Timeout=1;Pooling=false;Encrypt=false"
             }
         };
-        var log = new RecordingLog();
+        var log = new RecordingQueue();
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var executor = new SqlWebApiExecutor(resolver, cache, new ConfigurationBuilder().Build(),
             log, NullLogger<SqlWebApiExecutor>.Instance, new TestEnvironment());
@@ -96,13 +162,26 @@ public class SqlExecutionCancellationTests
     }
 
     [Test]
-    public void ReadTableAsync_ObservesCancellation()
+    public async Task ReadTableAsync_ObservesCancellation()
     {
         using var reader = new DataTable().CreateDataReader();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await SqlWebApiExecutor.ReadTableAsync(reader, cancellation.Token));
+    }
+
+    [Test]
+    public void TableSerialization_PreservesNestedJsonNullsAndResponseShape()
+    {
+        using var table = new DataTable();
+        table.Columns.Add("tags");
+        table.Columns.Add("note");
+        table.Columns.Add("id", typeof(int));
+        table.Rows.Add("[1,2]", DBNull.Value, 7);
+        const string row = """{"tags":[1,2],"note":null,"id":7}""";
+        Assert.That(SqlWebApiExecutor.SerializeDataTable(table, true), Is.EqualTo(row));
+        Assert.That(SqlWebApiExecutor.SerializeDataTable(table, false), Is.EqualTo($"[{row}]"));
     }
 
     private sealed class Resolver : IServiceConfigResolver
@@ -117,9 +196,20 @@ public class SqlExecutionCancellationTests
         }
     }
 
+    private sealed class RecordingQueue : ISqlLogQueue
+    {
+        public bool Enabled => true;
+        public int Calls { get; private set; }
+        public ValueTask EnqueueAsync(SqlLogEntry entry, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return ValueTask.CompletedTask;
+        }
+    }
+
     private sealed class RecordingLog : ISqlLog
     {
-        public int Calls { get; private set; }
+        public List<string> Names { get; } = [];
         public Task EnsureTableAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<long> PurgeOlderThanAsync(TimeSpan retention, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ServiceLogStatusResult> ReadServiceStatusAsync(string service, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -129,7 +219,7 @@ public class SqlExecutionCancellationTests
             SqlLogSortColumn sortColumn, SqlLogSortDirection sortDirection, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task LogAsync(SqlLogEntry entry, CancellationToken cancellationToken = default)
         {
-            Calls++;
+            Names.Add(entry.ApiName);
             return Task.CompletedTask;
         }
     }

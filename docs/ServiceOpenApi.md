@@ -2,9 +2,10 @@
 
 `ServiceOpenApi` builds a service-specific OpenAPI document from SQL stored procedures.
 
-The endpoint is exposed at:
+Use the HomeKey in the `X-Home-Key` header when requesting the document directly. Both routes are supported.
 
 ```text
+/{service}/swagger.json
 /swa/{service}/swagger.json
 ```
 
@@ -97,7 +98,7 @@ The OpenAPI document is built from procedure metadata plus `_openapi` rows.
 Every operation starts with:
 
 ```json
-"200": { "description": "OK" }
+{ "200": { "description": "OK" } }
 ```
 
 You can add more response descriptions with `_openapi` rows, for example `404` or `500`.
@@ -279,5 +280,5 @@ Parameter and response descriptions are also added, and `tag` now maps to real O
 
 Current behavior is implemented in:
 
-- [ServiceOpenApi.cs](/Users/ole/UpText/Repos/UpTextApi/UpTextApi/UpTextApi/Endpoints/ServiceOpenApi.cs)
-- [SqlOpenApiModelBuilder.cs](/Users/ole/UpText/Repos/UpTextApi/UpTextApi/UpTextApi/Services/SqlOpenApiModelBuilder.cs)
+- [ServiceOpenApi.cs](../src/UpTextApi/Endpoints/ServiceOpenApi.cs)
+- [SqlOpenApiModelBuilder.cs](../src/UpTextApi/Services/SqlOpenApiModelBuilder.cs)

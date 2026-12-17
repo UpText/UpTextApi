@@ -1,4 +1,5 @@
 @UpTextApi_HostAddress = http://localhost:5092
+@HomeKey = DemoKey
 
 GET {{UpTextApi_HostAddress}}/ping
 Accept: text/plain
@@ -15,7 +16,7 @@ Accept: application/json
 
 ###
 
-GET {{UpTextApi_HostAddress}}/SqlLog?service=api&maxHours=24&aboveTime=500&OnlySqlError=true&FromRow=0&ToRow=100
+GET {{UpTextApi_HostAddress}}/SqlLog?HomeKey={{HomeKey}}&service=crmapi
 Accept: application/json
 
 ###

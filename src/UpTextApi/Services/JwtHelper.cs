@@ -9,6 +9,10 @@ namespace UpTextApi.Services;
 
 internal static class JwtHelper
 {
+    private static readonly object ValidationKey = new();
+    private sealed record Validation(string Bearer, IConfiguration Configuration,
+        ClaimsPrincipal Principal, JwtSecurityToken Token);
+
     public static string? GetClaimValue(HttpRequest request, string name, IConfiguration configuration)
     {
         var validatedToken = Parse(request, configuration);
@@ -82,17 +86,19 @@ internal static class JwtHelper
             return null;
         }
 
-        var secret = GetRequiredSetting(configuration, "JWT_SECRET");
-        var issuer = GetRequiredSetting(configuration, "JWT_ISSUER");
-        var audience = GetRequiredSetting(configuration, "JWT_AUDIENCE");
-
-        var principal = ValidateToken(bearerToken, issuer, audience, secret);
-        if (principal is null)
+        var items = request.HttpContext.Items;
+        if (items.TryGetValue(ValidationKey, out var value) && value is Validation cached &&
+            cached.Bearer == bearerToken && ReferenceEquals(cached.Configuration, configuration) &&
+            cached.Token.ValidTo > DateTime.UtcNow)
         {
-            return null;
+            return (cached.Principal, cached.Token);
         }
 
-        return (principal, new JwtSecurityTokenHandler().ReadJwtToken(bearerToken));
+        var validated = ValidateToken(bearerToken, GetRequiredSetting(configuration, "JWT_ISSUER"),
+            GetRequiredSetting(configuration, "JWT_AUDIENCE"), GetRequiredSetting(configuration, "JWT_SECRET"));
+        if (validated is { } result)
+            items[ValidationKey] = new Validation(bearerToken, configuration, result.Principal, result.Token);
+        return validated;
     }
 
     private static string? FindClaimValue(IEnumerable<Claim> claims, string name)
@@ -132,7 +138,7 @@ internal static class JwtHelper
         return null;
     }
 
-    private static ClaimsPrincipal? ValidateToken(string token, string issuer, string audience, string secretKey)
+    private static (ClaimsPrincipal Principal, JwtSecurityToken Token)? ValidateToken(string token, string issuer, string audience, string secretKey)
     {
         var tokenHandler = new JwtSecurityTokenHandler();
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey));
@@ -155,7 +161,7 @@ internal static class JwtHelper
             if (validatedToken is JwtSecurityToken jwt &&
                 jwt.Header.Alg.Equals(SecurityAlgorithms.HmacSha256, StringComparison.OrdinalIgnoreCase))
             {
-                return principal;
+                return (principal, jwt);
             }
 
             return null;

@@ -96,7 +96,7 @@ public class FileStorageTests
         var metadata = new Metadata();
         var created = await new FileStorage(new Resolver(root), metadata).SaveAsync("crmapi", "tenant-a", "attachments", "image/png", new MemoryStream(Bytes), default);
         var sql = new FileStorage(new Resolver(null), metadata);
-        Assert.ThrowsAsync<FileStorageUnavailableException>(async () =>
+        await Assert.ThrowsAsync<FileStorageUnavailableException>(async () =>
             await sql.OpenReadAsync("crmapi", "tenant-a", new("attachments", created.ObjectPath), default));
         var next = await sql.SaveAsync("crmapi", "tenant-a", "attachments", "image/png", new MemoryStream(Bytes), default);
         Assert.That(next.StorageKind, Is.EqualTo("sql"));
@@ -104,11 +104,11 @@ public class FileStorageTests
 
     [TestCase("relative/path")]
     [TestCase("missing")]
-    public void InvalidConfiguredRoot_NeverFallsBackToSqlOrCreatesTheRoot(string value)
+    public async Task InvalidConfiguredRoot_NeverFallsBackToSqlOrCreatesTheRoot(string value)
     {
         var path = value == "missing" ? Path.Combine(root, "missing") : value;
         var metadata = new Metadata();
-        Assert.ThrowsAsync<FileStorageUnavailableException>(async () =>
+        await Assert.ThrowsAsync<FileStorageUnavailableException>(async () =>
             await new FileStorage(new Resolver(path), metadata).SaveAsync("crmapi", "tenant-a", "attachments", "image/png", new MemoryStream(Bytes), default));
         Assert.That(metadata.Created, Is.Null);
         Assert.That(Directory.Exists(Path.Combine(root, "missing")), Is.False);
@@ -116,23 +116,23 @@ public class FileStorageTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void OversizedUpload_DoesNotPublishMetadataOrLeaveTemporaryFiles(bool filesystem)
+    public async Task OversizedUpload_DoesNotPublishMetadataOrLeaveTemporaryFiles(bool filesystem)
     {
         var metadata = new Metadata();
         var resolver = new Resolver(filesystem ? root : null, 4);
-        Assert.ThrowsAsync<FileUploadTooLargeException>(async () =>
+        await Assert.ThrowsAsync<FileUploadTooLargeException>(async () =>
             await new FileStorage(resolver, metadata).SaveAsync("crmapi", "tenant-a", "attachments", "image/png", new MemoryStream(Bytes), default));
         Assert.That(metadata.Created, Is.Null);
         Assert.That(Directory.GetFiles(root, "*", SearchOption.AllDirectories), Is.Empty);
     }
 
     [Test]
-    public void CanceledUpload_IsNotPublished()
+    public async Task CanceledUpload_IsNotPublished()
     {
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         var metadata = new Metadata();
-        Assert.CatchAsync<OperationCanceledException>(async () =>
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
             await new FileStorage(new Resolver(root), metadata).SaveAsync("crmapi", "tenant-a", "attachments", "image/png", new MemoryStream(Bytes), cancellation.Token));
         Assert.That(metadata.Created, Is.Null);
         Assert.That(Directory.GetFiles(root, "*", SearchOption.AllDirectories), Is.Empty);
@@ -143,7 +143,7 @@ public class FileStorageTests
     {
         var metadata = new Metadata { FailCreate = true };
         var storage = new FileStorage(new Resolver(root), metadata);
-        Assert.ThrowsAsync<IOException>(async () => await storage.SaveAsync("crmapi", "tenant-a", "attachments", "image/png", new MemoryStream(Bytes), default));
+        await Assert.ThrowsAsync<IOException>(async () => await storage.SaveAsync("crmapi", "tenant-a", "attachments", "image/png", new MemoryStream(Bytes), default));
         var files = Directory.GetFiles(root, "*", SearchOption.AllDirectories);
         Assert.That(files, Has.Length.EqualTo(1));
         Assert.That(await File.ReadAllBytesAsync(files[0]), Is.EqualTo(Bytes));
@@ -156,22 +156,22 @@ public class FileStorageTests
         var storage = new FileStorage(new Resolver(root), metadata);
         var created = await storage.SaveAsync("crmapi", "tenant-a", "attachments", "image/png", new MemoryStream(Bytes), default);
         metadata.Replace("crmapi", "tenant-a", metadata.Created!, "../../outside");
-        Assert.ThrowsAsync<FileStorageUnavailableException>(async () =>
+        await Assert.ThrowsAsync<FileStorageUnavailableException>(async () =>
             await storage.OpenReadAsync("crmapi", "tenant-a", new("attachments", created.ObjectPath), default));
     }
 
     [Test]
-    public void SymbolicLinkRoot_IsRejected()
+    public async Task SymbolicLinkRoot_IsRejected()
     {
         if (OperatingSystem.IsWindows()) Assert.Ignore("Symbolic link privileges vary on Windows.");
         var link = Path.Combine(root, "link");
         Directory.CreateSymbolicLink(link, root);
-        Assert.ThrowsAsync<FileStorageUnavailableException>(async () =>
+        await Assert.ThrowsAsync<FileStorageUnavailableException>(async () =>
             await new FileStorage(new Resolver(link), new Metadata()).SaveAsync("crmapi", "tenant-a", "attachments", "image/png", new MemoryStream(Bytes), default));
     }
 
     [Test]
-    public void UnwritableDirectory_DoesNotFallBackToSql()
+    public async Task UnwritableDirectory_DoesNotFallBackToSql()
     {
         if (OperatingSystem.IsWindows() || Environment.UserName == "root")
         {
@@ -183,7 +183,7 @@ public class FileStorageTests
         try
         {
             File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-            Assert.ThrowsAsync<FileStorageUnavailableException>(async () =>
+            await Assert.ThrowsAsync<FileStorageUnavailableException>(async () =>
                 await new FileStorage(new Resolver(root), metadata).SaveAsync("crmapi", "tenant-a", "attachments", "image/png", new MemoryStream(Bytes), default));
             Assert.That(metadata.Created, Is.Null);
         }
@@ -302,11 +302,11 @@ public class FileStorageTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void RequestTimeout_IsNotWrappedAsAStorageFailure_AndCleansPartialFiles(bool filesystem)
+    public async Task RequestTimeout_IsNotWrappedAsAStorageFailure_AndCleansPartialFiles(bool filesystem)
     {
         var metadata = new Metadata();
         var source = new RejectedBody(408);
-        var error = Assert.CatchAsync<Microsoft.AspNetCore.Http.BadHttpRequestException>(async () =>
+        var error = await Assert.CatchAsync<Microsoft.AspNetCore.Http.BadHttpRequestException>(async () =>
             await new FileStorage(new Resolver(filesystem ? root : null), metadata)
                 .SaveAsync("crmapi", "tenant-a", "attachments", "application/pdf", source, default));
         Assert.That(error, Is.SameAs(source.Error));
@@ -503,7 +503,7 @@ public class FileStorageTests
     {
         if (OperatingSystem.IsWindows()) Assert.Ignore("Symbolic link privileges vary on Windows.");
         Directory.CreateSymbolicLink(Path.Combine(root, "crmapi"), root);
-        Assert.ThrowsAsync<FileStorageUnavailableException>(async () => await new FileStorage(new Resolver(root), new Metadata())
+        await Assert.ThrowsAsync<FileStorageUnavailableException>(async () => await new FileStorage(new Resolver(root), new Metadata())
             .SaveAsync("crmapi", "demo", "attachments", "application/pdf", new MemoryStream(Bytes), default));
         await Task.CompletedTask;
     }

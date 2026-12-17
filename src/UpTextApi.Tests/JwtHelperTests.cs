@@ -161,6 +161,26 @@ public class JwtHelperTests
         Assert.That(GetClaim(token, "id"), Is.Null);
     }
 
+    [Test]
+    public void Claims_ReuseValidationOnlyForSameRequestTokenAndConfiguration()
+    {
+        var request = new DefaultHttpContext().Request;
+        var config = Configuration();
+        request.Headers.Authorization = $"Bearer {SignedToken([new Claim("id", "123")])}";
+        Assert.That(JwtHelper.GetClaimValue(request, "id", config), Is.EqualTo("123"));
+        var cached = request.HttpContext.Items.Values.Single();
+        Assert.That(JwtHelper.GetExpiresAt(request, config), Is.Not.Null);
+        Assert.That(request.HttpContext.Items.Values.Single(), Is.SameAs(cached));
+
+        var other = Configuration();
+        other["JWT_ISSUER"] = "different";
+        Assert.That(JwtHelper.GetClaimValue(request, "id", other), Is.Null);
+        request.Headers.Authorization = $"Bearer {SignedToken([new Claim("id", "456")])}";
+        Assert.That(JwtHelper.GetClaimValue(request, "id", config), Is.EqualTo("456"));
+        request.Headers.Authorization = "Bearer invalid";
+        Assert.That(JwtHelper.GetClaimValue(request, "id", config), Is.Null);
+    }
+
     private static string? GetClaim(string token, string name)
     {
         var request = new DefaultHttpContext().Request;

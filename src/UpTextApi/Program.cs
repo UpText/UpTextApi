@@ -15,6 +15,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var isDevelopment = builder.Environment.IsDevelopment();
 var secretResolver = SecretResolver.Default;
+var evaluationHomeKey = StartupSettings.Apply(builder.Configuration, builder.Environment.EnvironmentName);
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
@@ -118,6 +119,9 @@ builder.Services.AddSingleton<FileUrlSigner>();
 builder.Services.AddSingleton<ISqlFileStore, SqlFileStore>();
 builder.Services.AddSingleton<IFileStorage, FileStorage>();
 builder.Services.AddSingleton<ISqlLog, SqlLog>();
+builder.Services.AddSingleton<SqlLogQueue>();
+builder.Services.AddSingleton<ISqlLogQueue>(sp => sp.GetRequiredService<SqlLogQueue>());
+builder.Services.AddHostedService<SqlLogWriter>();
 
 var sqlLogConnectionString = builder.Configuration[$"{SqlLogOptions.SectionName}:ConnectionString"];
 if (!string.IsNullOrWhiteSpace(sqlLogConnectionString))
@@ -126,6 +130,8 @@ if (!string.IsNullOrWhiteSpace(sqlLogConnectionString))
 }
 
 var app = builder.Build();
+if (evaluationHomeKey is not null)
+    Console.WriteLine($"Local evaluation only. Temporary HomeKey: {evaluationHomeKey}");
 await app.Services.GetRequiredService<ISqlLog>().EnsureTableAsync();
 
 app.MapOpenApi("/{documentName}.json");
@@ -133,7 +139,7 @@ app.MapOpenApi("/{documentName}.json");
 var corsOptions = app.Services.GetRequiredService<IOptions<CorsOptions>>().Value;
 var hasConfiguredCorsOrigins = corsOptions.AllowedOrigins.Any(origin => !string.IsNullOrWhiteSpace(origin));
 
-if (!isDevelopment)
+if (!isDevelopment && evaluationHomeKey is null)
 {
     app.UseHttpsRedirection();
 }
