@@ -1,0 +1,13 @@
+# Local evaluation only. Save outside source control and keep this file private.
+services:
+  uptextapi:
+    image: uptext/uptextapi:latest
+    ports:
+      - "127.0.0.1:5092:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Evaluation
+      # Edit this line. Use $$ for a literal dollar sign in Compose.
+      Services__api__SqlConnectionString: 'Server=host.docker.internal,1433;Database=MyDb;User ID=upservice;Password=REPLACE_ME;Encrypt=False;TrustServerCertificate=True;'
+      # Services__api__SqlSchema: api
